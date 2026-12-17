@@ -1,27 +1,40 @@
 #!/usr/bin/env bash
-# Hook: block-destroy.sh (PreToolUse on Bash)
+# Hook: block-destroy.sh (PreToolUse on Bash and PowerShell)
 # Purpose: Prevents 'terraform destroy' from running. This is a HARD BLOCK.
 # Why: Destroy is irreversible. In a shared AWS account, accidental destroy
 #      can delete VPCs, EKS clusters, RDS databases — causing hours of downtime.
-# How: Reads the tool input JSON from stdin, extracts the command, checks for
-#      'terraform destroy' or 'terragrunt destroy'. Exits 2 to deny execution.
+# How: Reads the tool input JSON from stdin, extracts the command, and checks for
+#      Terraform destroys and for kubectl deletes in production.
+#      Exits 2 to deny execution; the reason goes to stderr, which Claude sees.
+# Test: bash .claude/hooks/test-hooks.sh
 
 set -euo pipefail
 
-# Claude Code passes tool input as JSON on stdin
-INPUT=$(cat)
+# Claude Code passes tool input as JSON on stdin (jq on Windows may emit CRs)
+COMMAND=$(jq -r '.tool_input.command // empty' | tr -d '\r')
 
-# Extract the command field from the JSON payload
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+# Fast exit for commands this hook has no opinion on
+case "${COMMAND,,}" in
+  *terraform* | *terragrunt* | *kubectl*) ;;
+  *) exit 0 ;;
+esac
 
-# If no command found, allow (not a Bash tool call we care about)
-if [ -z "$COMMAND" ]; then
-  exit 0
-fi
+# Join continued lines (backslash in Bash, backtick in PowerShell)
+COMMAND=${COMMAND//\\$'\n'/ }
+COMMAND=${COMMAND//\`$'\n'/ }
 
-# Check for terraform/terragrunt destroy commands
-# Match: terraform destroy, terragrunt destroy, terraform apply -destroy, with any flags
-if echo "$COMMAND" | grep -qE '(terraform|terragrunt)\s+destroy'; then
+# Blocking messages must go to stderr
+exec >&2
+
+# Regex building blocks. All matching ignores case, because PowerShell does.
+SQ="'"
+# One global option, possibly quoted: -chdir=dir, -chdir="my dir", "-chdir=dir"
+OPT="\"-[^\"]*\"|${SQ}-[^${SQ}]*${SQ}|-([^[:space:]\"${SQ}]|\"[^\"]*\"|${SQ}[^${SQ}]*${SQ})+"
+# terraform/terragrunt, plus any global options before the subcommand
+TF="(terraform|terragrunt)(\.exe)?[\"${SQ}]?([[:space:]]+(${OPT}|run-all|run))*[[:space:]]+"
+END="([[:space:];|&)\"${SQ}]|\$)"
+
+if grep -qiE "${TF}destroy${END}" <<<"$COMMAND"; then
   echo "BLOCKED: 'terraform destroy' is not allowed via Claude Code."
   echo ""
   echo "Destroying infrastructure must be done manually with explicit human oversight:"
@@ -34,16 +47,29 @@ if echo "$COMMAND" | grep -qE '(terraform|terragrunt)\s+destroy'; then
   exit 2
 fi
 
-# Also catch 'terraform apply -destroy' (alternative destroy syntax)
-if echo "$COMMAND" | grep -qE '(terraform|terragrunt)\s+apply\s+.*-destroy'; then
+# 'terraform apply -destroy' is the alternative destroy syntax
+if grep -qiE "${TF}apply[[:space:]][^;|&]*-destroy" <<<"$COMMAND"; then
   echo "BLOCKED: 'terraform apply -destroy' is equivalent to 'terraform destroy'."
   echo ""
   echo "This syntax destroys all resources. Use your terminal directly if intentional."
   exit 2
 fi
 
-# Block kubectl delete namespace on production
-if echo "$COMMAND" | grep -qE 'kubectl\s+delete\s+(namespace|ns)\s+petclinic-prod'; then
+# A SAVED destroy plan would later run as a harmless-looking 'terraform apply x.out'.
+# Reviewing with 'plan -destroy' (no -out) stays allowed.
+if grep -ioE "${TF}plan[[:space:]][^;|&]*" <<<"$COMMAND" \
+  | grep -iE -- '-destroy' | grep -iE -- '-out' >/dev/null; then
+  echo "BLOCKED: Saving a destroy plan ('plan -destroy -out') is not allowed via Claude Code."
+  echo ""
+  echo "Applying that file would destroy everything. To only review, leave out '-out'."
+  exit 2
+fi
+
+# kubectl deletes; flags may come before or after the 'delete' verb
+KUBE_DELETE=$(grep -ioE "kubectl(\.exe)?[\"${SQ}]?[[:space:]][^;|&]*" <<<"$COMMAND" \
+  | grep -iE '[[:space:]]delete[[:space:]]' || true)
+
+if grep -qiE "delete[[:space:]]+(.*[[:space:]])?(namespaces?|ns)([[:space:]/]|[[:space:]].*[[:space:]])[\"${SQ}]?petclinic-prod" <<<"$KUBE_DELETE"; then
   echo "BLOCKED: Deleting the production namespace is not allowed via Claude Code."
   echo ""
   echo "This would destroy ALL resources in petclinic-prod (deployments, services,"
@@ -53,16 +79,14 @@ if echo "$COMMAND" | grep -qE 'kubectl\s+delete\s+(namespace|ns)\s+petclinic-pro
   exit 2
 fi
 
-# Block kubectl delete of critical resource types in production namespace
-# This catches: kubectl delete deployment/service/ingress/secret/configmap/pvc in petclinic-prod
-if echo "$COMMAND" | grep -qE 'kubectl\s+delete\s+(deployment|deploy|service|svc|ingress|ing|secret|configmap|cm|pvc|persistentvolumeclaim|daemonset|ds|statefulset|sts)\b' && \
-   echo "$COMMAND" | grep -qE '(-n|--namespace)[= ]?petclinic-prod'; then
-  RESOURCE_TYPE=$(echo "$COMMAND" | grep -oE '(deployment|deploy|service|svc|ingress|ing|secret|configmap|cm|pvc|persistentvolumeclaim|daemonset|ds|statefulset|sts)' | head -1)
-  echo "BLOCKED: 'kubectl delete ${RESOURCE_TYPE}' in petclinic-prod is not allowed via Claude Code."
+CRITICAL="all|deployments?|deploy|services?|svc|ingress(es)?|ing|secrets?|configmaps?|cm|pvc|persistentvolumeclaims?|daemonsets?|ds|statefulsets?|sts"
+if grep -iE "delete[[:space:]]+(.*[[:space:],])?(${CRITICAL})([[:space:]/,.]|\$)" <<<"$KUBE_DELETE" \
+  | grep -iE -- "(-n|--namespace)[=[:space:]\"${SQ}]*petclinic-prod" >/dev/null; then
+  echo "BLOCKED: Deleting critical resources in petclinic-prod is not allowed via Claude Code."
   echo ""
   echo "Deleting resources in production can cause downtime. If intentional:"
-  echo "  1. Run the command directly in your terminal"
-  echo "  2. Verify the impact first: kubectl get ${RESOURCE_TYPE} -n petclinic-prod"
+  echo "  1. Verify the impact first with 'kubectl get ... -n petclinic-prod'"
+  echo "  2. Run the command directly in your terminal"
   exit 2
 fi
 

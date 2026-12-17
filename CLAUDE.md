@@ -151,12 +151,15 @@ Five MCP servers configured at the project level:
 
 | Hook | Type | What it catches |
 |------|------|----------------|
-| `block-destroy.sh` | Block | `terraform destroy`, `terraform apply -destroy`, `kubectl delete` ns/deploy/svc/ingress/secret in prod |
-| `block-dangerous-rm.sh` | Block | `rm -rf` on terraform/, k8s/, helm/, helm-values/, .github/, .claude/ |
-| `warn-apply-without-plan.sh` | Warn | `terraform apply` without saved plan.out file |
+| `block-destroy.sh` | Block | `terraform destroy`, `apply -destroy`, saved destroy plans (`plan -destroy -out`), `kubectl delete` ns/deploy/svc/ingress/secret in prod |
+| `block-dangerous-rm.sh` | Block | `rm -rf` / `Remove-Item -Recurse` on terraform/, k8s/, helm/, helm-values/, .github/, docs/, scripts/, .claude/ |
+| `warn-apply-without-plan.sh` | Ask | `terraform apply` without saved plan.out file (requests confirmation; auto mode may not prompt) |
 | `suggest-validate.sh` | Info | Suggests validate/dry-run after editing .tf, K8s .yaml, Helm, or pipeline files |
 | `block-secret-commit.sh` | Block | `git add .`, committing .env, .tfvars, .pem, .key files |
 | `block-mcp-destroy.sh` | Block | `destroy` via MCP Terraform/Terragrunt tools |
+
+- Command hooks cover both the `Bash` and `PowerShell` tools. They run in Git Bash and need `jq`; if a blocking hook can't run, the command is blocked (`onFailure: "block"`, Claude Code >= 2.1.295).
+- After changing a hook, run `bash .claude/hooks/test-hooks.sh` (on Windows: from Git Bash).
 
 ## Technical Specification
 

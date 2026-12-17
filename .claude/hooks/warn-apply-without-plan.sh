@@ -1,53 +1,47 @@
 #!/usr/bin/env bash
-# Hook: warn-apply-without-plan.sh (PreToolUse on Bash)
-# Purpose: Warns when running 'terraform apply' without a saved plan file.
+# Hook: warn-apply-without-plan.sh (PreToolUse on Bash and PowerShell)
+# Purpose: Asks the user before running 'terraform apply' without a saved plan file.
 # Why: Running 'terraform apply' without a plan can make unexpected changes.
 #      The safe workflow is: plan -out plan.out → review → apply plan.out.
 #      This hook doesn't block — it escalates to ask the user for confirmation.
-# How: Checks if 'terraform apply' or 'terragrunt apply' is run without
-#      a .out plan file argument. Exits 1 to ask for user confirmation.
+# How: Checks if 'terraform apply' or 'terragrunt apply' is run without a
+#      .out/.tfplan file. If so, prints a JSON "ask" decision and exits 0.
+#      (Exit 1 would NOT ask: Claude Code treats it as a failed hook.)
+#      Print nothing else to stdout, or the JSON becomes invalid.
+# Test: bash .claude/hooks/test-hooks.sh
 
 set -euo pipefail
 
-INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+COMMAND=$(jq -r '.tool_input.command // empty' | tr -d '\r')
 
-if [ -z "$COMMAND" ]; then
-  exit 0
-fi
+# Fast exit for commands this hook has no opinion on
+case "${COMMAND,,}" in
+  *terraform* | *terragrunt*) ;;
+  *) exit 0 ;;
+esac
 
-# Check for terraform/terragrunt apply
-if echo "$COMMAND" | grep -qE '(terraform|terragrunt)\s+apply'; then
-  # Check if a plan file is provided (*.out or *.tfplan)
-  if echo "$COMMAND" | grep -qE 'apply\s+.*\.(out|tfplan)'; then
-    # Plan file provided — this is the safe workflow, allow it
-    exit 0
-  fi
+# Join continued lines (backslash in Bash, backtick in PowerShell)
+COMMAND=${COMMAND//\\$'\n'/ }
+COMMAND=${COMMAND//\`$'\n'/ }
 
-  # Check for -auto-approve flag (extra dangerous without a plan)
-  if echo "$COMMAND" | grep -qE '\-auto-approve'; then
-    echo "WARNING: 'terraform apply -auto-approve' without a saved plan is risky."
-    echo ""
-    echo "Recommended safe workflow:"
-    echo "  1. terraform plan -out plan.out"
-    echo "  2. Review the plan output"
-    echo "  3. terraform apply plan.out"
-    echo ""
-    echo "Using -auto-approve skips the confirmation prompt AND uses no saved plan."
-    exit 1
-  fi
+# Regex building blocks (same as block-destroy.sh)
+SQ="'"
+OPT="\"-[^\"]*\"|${SQ}-[^${SQ}]*${SQ}|-([^[:space:]\"${SQ}]|\"[^\"]*\"|${SQ}[^${SQ}]*${SQ})+"
+TF="(terraform|terragrunt)(\.exe)?[\"${SQ}]?([[:space:]]+(${OPT}|run-all|run))*[[:space:]]+"
 
-  # No plan file — warn and ask for confirmation
-  echo "WARNING: Running 'terraform apply' without a saved plan file."
-  echo ""
-  echo "Recommended workflow:"
-  echo "  1. terraform plan -out plan.out"
-  echo "  2. Review the plan"
-  echo "  3. terraform apply plan.out"
-  echo ""
-  echo "Proceeding without a plan means Terraform will re-plan at apply time,"
-  echo "and the changes may differ from what you reviewed."
-  exit 1
+# Every apply in the command needs its own plan file. '>' ends the match, so a
+# redirect such as '> apply.out' does not count as a plan.
+UNPLANNED=$(grep -ioE "${TF}apply([[:space:])\"${SQ}][^;|&>]*|[;|&>]|\$)" <<<"$COMMAND" \
+  | grep -viE "\.(out|tfplan)([[:space:])\"${SQ}]|\$)" || true)
+
+if [ -n "$UNPLANNED" ]; then
+  jq -n --arg reason "'terraform apply' without a saved plan file: Terraform will re-plan at apply time, so the changes may differ from what was reviewed. Recommended: terraform plan -out plan.out, review it, then terraform apply plan.out." '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: $reason
+    }
+  }'
 fi
 
 exit 0

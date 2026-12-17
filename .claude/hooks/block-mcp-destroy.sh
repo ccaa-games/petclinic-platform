@@ -10,9 +10,12 @@ set -euo pipefail
 
 INPUT=$(cat)
 
+# Blocking messages must go to stderr, which Claude sees
+exec >&2
+
 # Extract the command field from the MCP tool input
 # MCP tool calls use: .tool_input.command
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty' | tr -d "\r")
 
 if [ -z "$COMMAND" ]; then
   exit 0
