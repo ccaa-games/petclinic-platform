@@ -26,3 +26,9 @@ variable "allowed_account_ids" {
   type        = list(string)
   default     = ["555546134754"]
 }
+
+variable "additional_admin_principal_arns" {
+  description = "Extra IAM user/role ARNs granted cluster-admin on the EKS cluster (besides the principal running Terraform)"
+  type        = list(string)
+  default     = []
+}
