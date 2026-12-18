@@ -528,7 +528,7 @@ Add a managed node group configuration to the EKS module:
 **Acceptance Criteria:**
 - [ ] Managed node group resource created
 - [ ] Node IAM role with AmazonEKSWorkerNodePolicy, AmazonEKS_CNI_Policy, AmazonEC2ContainerRegistryReadOnly
-- [ ] Instance types configurable (default: ["t4g.small"] for dev — ARM/Graviton, free trial)
+- [ ] Instance types configurable (default: ["t4g.large"] — ARM/Graviton; not covered by the Graviton free trial)
 - [ ] Scaling config: min_size, max_size, desired_size as variables
 - [ ] Nodes launched in public subnets
 - [ ] Disk size configurable (default: 20 GB — fits within 30 GB EBS free tier)
@@ -578,7 +578,7 @@ Call the EKS module from dev environment with dev-appropriate sizing.
 **Acceptance Criteria:**
 - [ ] EKS module called in dev main.tf
 - [ ] Cluster name: petclinic-dev
-- [ ] Node group: t4g.small (ARM/Graviton free trial), min=2, max=4, desired=2
+- [ ] Node group: t4g.large (ARM/Graviton), min=2, max=4, desired=2
 - [ ] VPC and subnet IDs passed from VPC module outputs
 - [ ] Security group IDs passed
 - [ ] `terraform plan` shows expected resources
@@ -624,7 +624,7 @@ Call the EKS module from prod environment with prod-appropriate sizing.
 
 **Acceptance Criteria:**
 - [ ] Cluster name: petclinic-prod
-- [ ] Node group: t4g.small (ARM/Graviton free trial), min=2, max=4, desired=2
+- [ ] Node group: t4g.large (ARM/Graviton), min=2, max=4, desired=2
 - [ ] VPC and subnet IDs from prod VPC module
 - [ ] `terraform plan` shows expected resources
 
@@ -1973,7 +1973,7 @@ Configure Karpenter NodePool for dev environment to use spot instances, saving 6
 
 **Acceptance Criteria:**
 - [ ] NodePool CRD for dev with `spec.template.spec.requirements` including `karpenter.sh/capacity-type: ["spot", "on-demand"]`
-- [ ] EC2NodeClass with multiple ARM instance families: t4g.small, t4g.medium (Graviton, for spot availability)
+- [ ] EC2NodeClass with multiple ARM instance families: t4g.large, t4g.xlarge (Graviton, for spot availability)
 - [ ] NodePool weight configured to prefer spot over on-demand
 - [ ] Consolidation policy enabled for cost optimization
 - [ ] SQS interruption queue handles spot termination gracefully

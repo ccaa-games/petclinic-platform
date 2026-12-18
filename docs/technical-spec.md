@@ -1031,11 +1031,11 @@ No NAT Gateway cost ($0 saved vs ~$35-65/mo with NAT).
 
 | Parameter | Value |
 |-----------|-------|
-| Instance Types (mixed) | `t4g.small`, `t4g.medium` |
+| Instance Types (mixed) | `t4g.large`, `t4g.xlarge` |
 | Capacity Type | `SPOT` (with on-demand fallback) |
-| Savings | ~60-70% on compute (when free trial expires) |
+| Savings | Typically ~60-70% vs on-demand (varies by type and time; check Spot price history) |
 
-> **Note:** While the Graviton free trial is active, spot instances provide no cost benefit. This configuration is documented for when the free trial expires or for production use with larger instances.
+> **Note:** t4g.large nodes are not covered by the Graviton free trial, so spot capacity gives a real saving in dev. Spot nodes can be interrupted; use for dev only.
 
 ### Budget Alerts
 
@@ -1044,6 +1044,8 @@ No NAT Gateway cost ($0 saved vs ~$35-65/mo with NAT).
 | Dev | $100 | 50%, 80%, 100% |
 | Prod | $100 | 50%, 80%, 100% |
 | Notification | Email to configurable address | — |
+
+> **Note:** The $100 budget assumes environments are destroyed between sessions. An always-on environment costs about $192/month (see the cost table above), so the 50% alert would fire early in the month.
 
 ---
 
@@ -1476,10 +1478,10 @@ spec:
           values: ["arm64"]
         - key: karpenter.sh/capacity-type
           operator: In
-          values: ["on-demand"]       # Use "spot" + "on-demand" when free trial expires
+          values: ["on-demand"]       # Add "spot" for dev cost savings (t4g.large is not free-trial eligible)
         - key: node.kubernetes.io/instance-type
           operator: In
-          values: ["t4g.small", "t4g.medium"]
+          values: ["t4g.large", "t4g.xlarge"]
       nodeClassRef:
         group: karpenter.k8s.aws
         kind: EC2NodeClass
@@ -1516,7 +1518,7 @@ spec:
         volumeType: gp3
 ```
 
-> **Note:** When the Graviton free trial is active, use `on-demand` only. After expiry, add `spot` to `capacity-type` for cost savings. Karpenter's Spot diversification picks the cheapest available instance type.
+> **Note:** Use `on-demand` only for prod. For dev, add `spot` to `capacity-type` for cost savings, since t4g.large is not covered by the Graviton free trial. Karpenter's Spot diversification picks the cheapest available instance type.
 
 ---
 
