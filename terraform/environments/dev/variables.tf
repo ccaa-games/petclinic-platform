@@ -5,13 +5,13 @@ variable "aws_region" {
 }
 
 variable "environment" {
-  description = "Environment name (dev or prod)"
+  description = "Environment name (must be \"dev\" in this root module)"
   type        = string
   default     = "dev"
 
   validation {
-    condition     = contains(["dev", "prod"], var.environment)
-    error_message = "environment must be \"dev\" or \"prod\"."
+    condition     = var.environment == "dev"
+    error_message = "This root module is the dev environment; environment must be \"dev\"."
   }
 }
 
@@ -19,4 +19,10 @@ variable "project" {
   description = "Project name used for naming and tagging"
   type        = string
   default     = "petclinic"
+}
+
+variable "allowed_account_ids" {
+  description = "AWS account IDs this configuration may run against (guards against a wrong profile)"
+  type        = list(string)
+  default     = ["555546134754"]
 }

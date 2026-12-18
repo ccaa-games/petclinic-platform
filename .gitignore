@@ -3,6 +3,8 @@
 *.tfstate
 *.tfstate.backup
 *.tfplan
+terraform.tfstate.d/
+.terraform.tfstate.lock.info
 plan.out
 crash.log
 override.tf
@@ -13,6 +15,7 @@ override.tf.json
 
 # Sensitive files — NEVER commit
 *.tfvars
+*.tfvars.json
 !*.tfvars.example
 .env
 .env.*
@@ -24,6 +27,9 @@ credentials
 credentials.*
 kubeconfig
 kubeconfig.*
+*.kubeconfig
+*.jks
+id_rsa*
 aws-credentials
 
 # IDE
