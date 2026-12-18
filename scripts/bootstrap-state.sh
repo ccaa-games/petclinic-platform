@@ -26,9 +26,10 @@ BUCKET="petclinic-terraform-state-${ACCOUNT_ID}"
 echo "Account: ${ACCOUNT_ID}  Region: ${REGION}  Bucket: ${BUCKET}  Table: ${TABLE}"
 
 # --- S3 bucket ---
-if aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>/dev/null; then
+# Distinguish "not found" from other errors (e.g. AccessDenied / owned by someone else).
+if HEAD_ERR="$(aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" --expected-bucket-owner "$ACCOUNT_ID" 2>&1)"; then
   echo "Bucket exists, ensuring settings."
-else
+elif grep -qE "404|Not Found|NoSuchBucket" <<<"$HEAD_ERR"; then
   echo "Creating bucket..."
   if [[ "$REGION" == "us-east-1" ]]; then
     aws s3api create-bucket --bucket "$BUCKET" --region "$REGION"
@@ -36,20 +37,35 @@ else
     aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
       --create-bucket-configuration "LocationConstraint=${REGION}"
   fi
+else
+  echo "ERROR: cannot access bucket ${BUCKET}: ${HEAD_ERR}" >&2
+  exit 1
 fi
 
-aws s3api put-bucket-versioning --bucket "$BUCKET" \
+OWNER=(--expected-bucket-owner "$ACCOUNT_ID")
+
+aws s3api put-bucket-ownership-controls --bucket "$BUCKET" "${OWNER[@]}" \
+  --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
+
+aws s3api put-bucket-versioning --bucket "$BUCKET" "${OWNER[@]}" \
   --versioning-configuration Status=Enabled
 
-aws s3api put-bucket-encryption --bucket "$BUCKET" \
+aws s3api put-bucket-encryption --bucket "$BUCKET" "${OWNER[@]}" \
   --server-side-encryption-configuration \
   '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
 
-aws s3api put-public-access-block --bucket "$BUCKET" \
+aws s3api put-public-access-block --bucket "$BUCKET" "${OWNER[@]}" \
   --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 
-aws s3api put-bucket-tagging --bucket "$BUCKET" --tagging \
+# Deny any non-TLS access to state.
+POLICY="$(cat <<JSON
+{"Version":"2012-10-17","Statement":[{"Sid":"DenyInsecureTransport","Effect":"Deny","Principal":"*","Action":"s3:*","Resource":["arn:aws:s3:::${BUCKET}","arn:aws:s3:::${BUCKET}/*"],"Condition":{"Bool":{"aws:SecureTransport":"false"}}}]}
+JSON
+)"
+aws s3api put-bucket-policy --bucket "$BUCKET" "${OWNER[@]}" --policy "$POLICY"
+
+aws s3api put-bucket-tagging --bucket "$BUCKET" "${OWNER[@]}" --tagging \
   'TagSet=[{Key=Project,Value=petclinic},{Key=ManagedBy,Value=terraform},{Key=Component,Value=terraform-state}]'
 
 # --- DynamoDB lock table ---
