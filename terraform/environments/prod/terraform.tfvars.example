@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars. Non-secret values only.
+aws_region  = "eu-central-1"
+environment = "prod"
+project     = "petclinic"

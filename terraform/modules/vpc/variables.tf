@@ -1,0 +1,1 @@
+# Placeholder: vpc module inputs

@@ -1,0 +1,1 @@
+# Placeholder: observability module inputs
