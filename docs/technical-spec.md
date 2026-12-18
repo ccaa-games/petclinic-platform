@@ -209,16 +209,16 @@ Created from EKS cluster identity issuer URL. Required for IRSA (IAM Roles for S
 | Parameter | Dev | Prod |
 |-----------|-----|------|
 | Node Group Name | `petclinic-dev-nodes` | `petclinic-prod-nodes` |
-| Instance Types | `["t4g.small"]` | `["t4g.small"]` |
+| Instance Types | `["t4g.large"]` | `["t4g.large"]` |
 | Architecture | ARM64 (Graviton) | ARM64 (Graviton) |
-| Capacity Type | `ON_DEMAND` (free trial until Dec 2026) | `ON_DEMAND` (free trial until Dec 2026) |
+| Capacity Type | `ON_DEMAND` | `ON_DEMAND` |
 | Min Size | 2 | 2 |
 | Max Size | 4 | 4 |
 | Desired Size | 2 | 2 |
 | Disk Size | 20 GB | 20 GB |
 | AMI Type | `AL2023_ARM_64_STANDARD` (AL2 AMIs unavailable for current Kubernetes) | `AL2023_ARM_64_STANDARD` |
 
-> **Cost note:** t4g.small instances (2 vCPU, 2 GiB) are eligible for the AWS Graviton free trial (750 hrs/month until Dec 2026). Both dev and prod use identical sizing — this is a cost optimization for a learning project. In production, you would use larger instances (e.g., m7g.xlarge). Students should understand this trade-off.
+> **Cost note:** t4g.large instances (2 vCPU, 8 GiB) are **not** covered by the AWS Graviton free trial, which applies to t4g.small only. On-demand price in eu-central-1 is $0.0768/hr (about $56/month per node, about $112/month for the two-node group, per environment). Both dev and prod use identical sizing. The 8 GiB of memory gives the Spring services, Prometheus, Grafana and Loki room that 2 GiB t4g.small nodes did not. In production you would typically use larger instances (e.g., m7g.xlarge).
 
 ### Node IAM Role Policies
 
@@ -615,7 +615,7 @@ The startupProbe runs first and disables readiness and liveness checks until Spr
 | genai-service | 100m | 500m | 128Mi | 512Mi |
 | admin-server | 100m | 500m | 128Mi | 512Mi |
 
-API Gateway gets higher CPU (200m/1000m) because it handles all incoming traffic routing. Memory requests are set to 128Mi (with 512Mi limit) to fit on t4g.small nodes (2 GiB RAM). Spring Boot services idle around 200-300 MiB — the 512Mi limit provides headroom for spikes.
+API Gateway gets higher CPU (200m/1000m) because it handles all incoming traffic routing. Memory requests are set to 128Mi (with 512Mi limit) to fit comfortably on t4g.large nodes (8 GiB RAM). Spring Boot services idle around 200-300 MiB — the 512Mi limit provides headroom for spikes.
 
 ### Environment Variables per Service
 
@@ -1005,14 +1005,14 @@ Five IAM Roles for Service Accounts, each with OIDC trust policy scoped to a spe
 
 ## Scaling and Cost
 
-### Monthly Cost Estimate (Free Tier Optimized)
+### Monthly Cost Estimate
 
-This is a learning project. Instance choices maximize AWS free tier eligibility.
+This is a learning project. RDS and ALB use free tier where eligible; the EC2 nodes (t4g.large) are not free-trial eligible. Figures assume 730 hours/month always-on; destroy between sessions to reduce them.
 
 | Resource | Dev (~) | Prod (~) | Free Tier |
 |----------|---------|----------|-----------|
 | EKS Control Plane | $73 | $73 | None — unavoidable cost |
-| EC2 Nodes (2x t4g.small) | $0 | $0 | Graviton free trial (750 hrs/mo until Dec 2026) |
+| EC2 Nodes (2x t4g.large) | $112 | $112 | None — t4g.large is outside the Graviton free trial (on-demand $0.0768/hr each) |
 | RDS MySQL (db.t4g.micro) | $0 | $0 | RDS free tier (750 hrs/mo, 12 months) |
 | ALB | $0 | $0 | Free tier (750 hrs/mo, 12 months) |
 | S3 + DynamoDB (state) | $1 | $1 | Mostly free tier |
@@ -1021,9 +1021,9 @@ This is a learning project. Instance choices maximize AWS free tier eligibility.
 | Route 53 | $1 | $1 | $0.50/zone + queries |
 | Secrets Manager | $1 | $1 | $0.40/secret/month (~3 secrets) |
 | Data Transfer | $1 | $1 | 100 GB/mo free |
-| **Total** | **~$80/mo** | **~$80/mo** | EKS control plane is the main cost |
+| **Total** | **~$192/mo** | **~$192/mo** | EKS control plane and EC2 nodes are the main costs |
 
-> **Students should `terraform destroy` after each session** to minimize EKS control plane charges. At $0.10/hr, running EKS for 10 hours/week = ~$17/month. Target: **entire course under $50 AWS spend.**
+> **Students should `terraform destroy` after each session** to minimize EKS control plane charges. At $0.10/hr, running EKS for 10 hours/week = ~$17/month. At $0.10/hr for the control plane plus about $0.154/hr for the two t4g.large nodes, a running environment costs about $0.25/hr — 10 hours/week is about $11/month (the control plane alone is about $4/month). Target: **entire course under $50 AWS spend** (requires destroying between sessions).
 
 No NAT Gateway cost ($0 saved vs ~$35-65/mo with NAT).
 
@@ -1129,7 +1129,7 @@ No NAT Gateway cost ($0 saved vs ~$35-65/mo with NAT).
 | `subnet_ids` | list(string) | Subnet IDs for cluster | — |
 | `cluster_sg_id` | string | Cluster security group ID | — |
 | `node_sg_id` | string | Node security group ID | — |
-| `node_instance_types` | list(string) | Instance types for nodes | `["t4g.small"]` |
+| `node_instance_types` | list(string) | Instance types for nodes | `["t4g.large"]` |
 | `node_ami_type` | string | AMI type for nodes | `"AL2023_ARM_64_STANDARD"` |
 | `node_min_size` | number | Min node count | `2` |
 | `node_max_size` | number | Max node count | `4` |

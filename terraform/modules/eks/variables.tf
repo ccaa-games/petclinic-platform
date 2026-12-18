@@ -68,7 +68,7 @@ variable "admin_principal_arns" {
 variable "node_instance_types" {
   description = "Instance types for the managed node group"
   type        = list(string)
-  default     = ["t4g.small"]
+  default     = ["t4g.large"]
 }
 
 variable "node_ami_type" {

@@ -39,7 +39,7 @@ module "eks" {
 
   cluster_version = "1.36"
 
-  node_instance_types = ["t4g.small"]
+  node_instance_types = ["t4g.large"]
   node_ami_type       = "AL2023_ARM_64_STANDARD"
   node_min_size       = 2
   node_max_size       = 4
