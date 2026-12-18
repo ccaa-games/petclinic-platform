@@ -1,15 +1,11 @@
 {
   "mcpServers": {
-    "awslabs.terraform-mcp-server": {
+    "terraform": {
       "type": "stdio",
-      "command": "uvx",
-      "args": [
-        "awslabs.terraform-mcp-server@latest"
-      ],
-      "env": {
-        "FASTMCP_LOG_LEVEL": "ERROR"
-      }
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "hashicorp/terraform-mcp-server"]
     },
+
     "aws-knowledge-mcp": {
       "type": "http",
       "url": "https://knowledge-mcp.global.api.aws"
